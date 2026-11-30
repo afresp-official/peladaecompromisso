@@ -675,17 +675,17 @@ function renderLista() {
           </button>
         </div>
         <select id="ausencia-motivo" class="w-full px-3 py-2.5 rounded-xl text-white/50 text-sm focus:outline-none bg-white/5 border border-white/8">
-          <option value="">Motivo (opcional)</option>
-          <option value="Viagem">✈️ Viagem</option>
-          <option value="Trabalho">💼 Trabalho</option>
-          <option value="Saúde">🏥 Saúde</option>
-          <option value="Compromisso">📅 Compromisso</option>
-          <option value="Aniversário-Família">🎂 Aniversário-Família</option>
-          <option value="Minha esposa não deixou">👩 Esposa não deixou</option>
-          <option value="Lavar louças">🍽️ Lavar louças</option>
-          <option value="Psicólogo-Xvideos">🛋️ Psicólogo-Xvideos</option>
-          <option value="Cuidar das crianças">👶 Cuidar das crianças</option>
-          <option value="Outro">❓ Outro</option>
+          <option value="" style="color:#111;background:#fff">Motivo (opcional)</option>
+          <option value="Viagem" style="color:#111;background:#fff">✈️ Viagem</option>
+          <option value="Trabalho" style="color:#111;background:#fff">💼 Trabalho</option>
+          <option value="Saúde" style="color:#111;background:#fff">🏥 Saúde</option>
+          <option value="Compromisso" style="color:#111;background:#fff">📅 Compromisso</option>
+          <option value="Aniversário-Família" style="color:#111;background:#fff">🎂 Aniversário-Família</option>
+          <option value="Minha esposa não deixou" style="color:#111;background:#fff">👩 Esposa não deixou</option>
+          <option value="Lavar louças" style="color:#111;background:#fff">🍽️ Lavar louças</option>
+          <option value="Psicólogo-Xvideos" style="color:#111;background:#fff">🛋️ Psicólogo-Xvideos</option>
+          <option value="Cuidar das crianças" style="color:#111;background:#fff">👶 Cuidar das crianças</option>
+          <option value="Outro" style="color:#111;background:#fff">❓ Outro</option>
         </select>
       </div>
       <!-- Lista ausentes -->
@@ -716,6 +716,7 @@ function renderLista() {
   const gpz=S.pizza[game.id]||{};
   const pizzaEntries=Object.entries(gpz);
   const pizzaTotal=pizzaEntries.reduce((s,[,e])=>s+(PIZZA_CATEGORIAS[e.categoria]?.valor||0),0);
+  const pizzaPendente=pizzaEntries.filter(([,e])=>!e.pago).reduce((s,[,e])=>s+(PIZZA_CATEGORIAS[e.categoria]?.valor||0),0);
   const pizzaSection=`<div class="rounded-2xl overflow-hidden border border-white/5 mb-3" style="background:#1a1208">
     <button onclick="this.nextElementSibling.classList.toggle('hidden');this.querySelector('.chevron').classList.toggle('rotate-180')"
       class="w-full flex items-center gap-3 px-4 py-4">
@@ -724,7 +725,7 @@ function renderLista() {
       </div>
       <div class="flex-1 text-left">
         <p class="text-base font-black text-white leading-tight tracking-wide">PIZZA DEPOIS DO JOGO</p>
-        <p class="text-[11px] text-white/35 uppercase tracking-widest mt-0.5">${pizzaEntries.length ? pizzaEntries.length+" confirmado"+(pizzaEntries.length>1?"s":"")+" • R$ "+pizzaTotal.toFixed(2).replace(".",",") : "ninguém confirmou ainda"}</p>
+        <p class="text-[11px] text-white/35 uppercase tracking-widest mt-0.5">${pizzaEntries.length ? pizzaEntries.length+" confirmado"+(pizzaEntries.length>1?"s":"")+" • R$ "+pizzaTotal.toFixed(2).replace(".",",")+(pizzaPendente>0?" • R$ "+pizzaPendente.toFixed(2).replace(".",",")+" pendente":" • tudo pago") : "ninguém confirmou ainda"}</p>
       </div>
       ${pizzaEntries.length?`<span class="flex items-center justify-center w-9 h-9 rounded-full text-lg font-black text-amber-200" style="background:rgba(194,120,3,0.5);border:1px solid rgba(251,191,36,0.35)">${pizzaEntries.length}</span>`:''}
       <svg class="chevron w-5 h-5 text-white/30 transition-transform shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
@@ -736,9 +737,9 @@ function renderLista() {
           style="font-size:16px"
           class="w-full px-3 py-2.5 rounded-xl text-white placeholder-white/20 focus:outline-none bg-white/5 border border-white/8"/>
         <select id="pizza-categoria" class="w-full px-3 py-2.5 rounded-xl text-white/80 text-sm focus:outline-none bg-white/5 border border-white/8">
-          <option value="fiscal">Fiscal / Parente filiado da AFRESP — R$ 30,00</option>
-          <option value="mensalista">Convidado mensalista — R$ 30,00</option>
-          <option value="eventual">Convidado eventual / não filiado — R$ 60,00</option>
+          <option value="fiscal" style="color:#111;background:#fff">Fiscal / Parente filiado da AFRESP — R$ 30,00</option>
+          <option value="mensalista" style="color:#111;background:#fff">Convidado mensalista — R$ 30,00</option>
+          <option value="eventual" style="color:#111;background:#fff">Convidado eventual / não filiado — R$ 60,00</option>
         </select>
         <button onclick="confirmarPizza('${game.id}')" class="w-full py-2.5 rounded-xl font-black text-sm text-amber-100 transition-opacity active:opacity-70" style="background:rgba(194,120,3,0.5);border:1px solid rgba(251,191,36,0.3)">
           🍕 Confirmar pizza
@@ -748,12 +749,17 @@ function renderLista() {
         ${pizzaEntries.length?pizzaEntries.map(([pid,e])=>{
           const cat=PIZZA_CATEGORIAS[e.categoria]||{label:e.categoria,valor:0};
           const initials=(e.name||"?").split(" ").map(w=>w[0]).slice(0,2).join("").toUpperCase();
+          const pago=!!e.pago;
           return `<div class="flex items-center gap-3 px-3 py-2.5 rounded-xl bg-white/4 border border-white/5">
             <div class="flex items-center justify-center w-9 h-9 rounded-full shrink-0 font-black text-sm text-white/70 bg-white/8">${initials}</div>
             <div class="flex-1 min-w-0">
               <p class="text-sm font-semibold text-white/80 leading-tight truncate">${e.name}</p>
-              <span class="inline-flex items-center mt-0.5 px-2 py-0.5 rounded-full text-xs font-medium text-amber-300/80 bg-amber-900/30">${cat.label} — R$ ${cat.valor.toFixed(2).replace(".",",")}</span>
+              <div class="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium text-amber-300/80 bg-amber-900/30">${cat.label} — R$ ${cat.valor.toFixed(2).replace(".",",")}</span>
+                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold ${pago?"text-green-300 bg-green-900/40":"text-red-300 bg-red-900/40"}">${pago?"✓ Pago":"Pendente"}</span>
+              </div>
             </div>
+            ${S.adminOk?`<button onclick="togglePizzaPago('${game.id}','${pid}')" class="shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${pago?"text-amber-200 bg-amber-900/40 hover:bg-amber-900/60":"text-green-200 bg-green-900/40 hover:bg-green-900/60"}">${pago?"Marcar pendente":"Marcar pago"}</button>`:""}
             ${S.adminOk?`<button onclick="removePizza('${game.id}','${pid}')" class="w-7 h-7 flex items-center justify-center rounded-full text-white/20 hover:text-red-300 hover:bg-red-900/30 transition-all shrink-0 text-sm">✕</button>`:""}
           </div>`;
         }).join("")
@@ -943,7 +949,7 @@ async function confirmarPizza(gameId){
   const dup=Object.values(gpz).find(e=>e.name.toLowerCase()===nome.toLowerCase());
   if(dup){showToast(nome+" já confirmou pra pizza!");return;}
   const pid=db.ref("pizza/"+gameId).push().key;
-  await db.ref("pizza/"+gameId+"/"+pid).set({name:nome,categoria});
+  await db.ref("pizza/"+gameId+"/"+pid).set({name:nome,categoria,pago:false});
   const cat=PIZZA_CATEGORIAS[categoria];
   showToast("🍕 "+nome+" confirmado — R$ "+cat.valor.toFixed(2).replace(".",","));
   if(nomeInput) nomeInput.value="";
@@ -951,6 +957,12 @@ async function confirmarPizza(gameId){
 async function removePizza(gameId,pid){
   if(!S.adminOk)return;
   await db.ref("pizza/"+gameId+"/"+pid).remove();
+}
+async function togglePizzaPago(gameId,pid){
+  if(!S.adminOk)return;
+  const entry=(S.pizza[gameId]||{})[pid];
+  if(!entry)return;
+  await db.ref("pizza/"+gameId+"/"+pid+"/pago").set(!entry.pago);
 }
 
 async function sharePresenca(){
@@ -984,10 +996,12 @@ async function sharePresenca(){
   let pizzaText="";
   if(pizzaList.length){
     const pizzaTotal=pizzaList.reduce((s,e)=>s+(PIZZA_CATEGORIAS[e.categoria]?.valor||0),0);
-    pizzaText="\n"+sep+"\n🍕 *PIZZA DEPOIS DO JOGO ("+pizzaList.length+")* — total R$ "+pizzaTotal.toFixed(2).replace(".",",")+"\n";
+    const pizzaPendTotal=pizzaList.filter(e=>!e.pago).reduce((s,e)=>s+(PIZZA_CATEGORIAS[e.categoria]?.valor||0),0);
+    pizzaText="\n"+sep+"\n🍕 *PIZZA DEPOIS DO JOGO ("+pizzaList.length+")* — total R$ "+pizzaTotal.toFixed(2).replace(".",",")
+      +(pizzaPendTotal>0?" (R$ "+pizzaPendTotal.toFixed(2).replace(".",",")+" pendente)":" — tudo pago")+"\n";
     pizzaList.forEach((e,i)=>{
       const cat=PIZZA_CATEGORIAS[e.categoria]||{label:e.categoria,valor:0};
-      pizzaText+="\n"+(i+1)+". "+e.name+" — R$ "+cat.valor.toFixed(2).replace(".",",")+" _("+cat.label+")_";
+      pizzaText+="\n"+(i+1)+". "+e.name+" — R$ "+cat.valor.toFixed(2).replace(".",",")+" _("+cat.label+")_ "+(e.pago?"✅":"⏳");
     });
   }
   const url=location.href.split("#")[0]+"#lista";
