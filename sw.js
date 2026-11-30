@@ -1,4 +1,4 @@
-﻿const CACHE = 'pelada-v46';
+﻿const CACHE = 'pelada-v47';
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(['/peladaecompromisso/'])));
   self.skipWaiting();
