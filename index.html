@@ -747,19 +747,27 @@ function renderLista() {
       </div>
       <div class="flex flex-col gap-1.5 px-3 pb-3 border-t border-white/5 pt-3">
         ${pizzaEntries.length?pizzaEntries.map(([pid,e])=>{
-          const cat=PIZZA_CATEGORIAS[e.categoria]||{label:e.categoria,valor:0};
+          const hasCat=!!e.categoria;
+          const cat=hasCat?(PIZZA_CATEGORIAS[e.categoria]||{label:e.categoria,valor:0}):{label:"Categoria a definir",valor:0};
           const initials=(e.name||"?").split(" ").map(w=>w[0]).slice(0,2).join("").toUpperCase();
           const pago=!!e.pago;
+          const catSelector=S.adminOk&&!hasCat?`<select id="pizza-cat-set-${pid}" onchange="setPizzaCategoria('${game.id}','${pid}',this.value)" class="mt-1 px-2 py-1 rounded-lg text-xs bg-amber-950/50 border border-amber-800/40 text-amber-200 focus:outline-none">
+              <option value="" style="color:#111;background:#fff">Definir categoria...</option>
+              <option value="fiscal" style="color:#111;background:#fff">Fiscal/parente filiado — R$30</option>
+              <option value="mensalista" style="color:#111;background:#fff">Mensalista convidado — R$30</option>
+              <option value="eventual" style="color:#111;background:#fff">Convidado eventual — R$60</option>
+            </select>`:"";
           return `<div class="flex items-center gap-3 px-3 py-2.5 rounded-xl bg-white/4 border border-white/5">
             <div class="flex items-center justify-center w-9 h-9 rounded-full shrink-0 font-black text-sm text-white/70 bg-white/8">${initials}</div>
             <div class="flex-1 min-w-0">
               <p class="text-sm font-semibold text-white/80 leading-tight truncate">${e.name}</p>
               <div class="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium text-amber-300/80 bg-amber-900/30">${cat.label} — R$ ${cat.valor.toFixed(2).replace(".",",")}</span>
-                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold ${pago?"text-green-300 bg-green-900/40":"text-red-300 bg-red-900/40"}">${pago?"✓ Pago":"Pendente"}</span>
+                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${hasCat?"text-amber-300/80 bg-amber-900/30":"text-white/40 bg-white/5"}">${cat.label}${hasCat?" — R$ "+cat.valor.toFixed(2).replace(".",","):""}</span>
+                ${hasCat?`<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold ${pago?"text-green-300 bg-green-900/40":"text-red-300 bg-red-900/40"}">${pago?"✓ Pago":"Pendente"}</span>`:""}
               </div>
+              ${catSelector}
             </div>
-            ${S.adminOk?`<button onclick="togglePizzaPago('${game.id}','${pid}')" class="shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${pago?"text-amber-200 bg-amber-900/40 hover:bg-amber-900/60":"text-green-200 bg-green-900/40 hover:bg-green-900/60"}">${pago?"Marcar pendente":"Marcar pago"}</button>`:""}
+            ${S.adminOk&&hasCat?`<button onclick="togglePizzaPago('${game.id}','${pid}')" class="shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors ${pago?"text-amber-200 bg-amber-900/40 hover:bg-amber-900/60":"text-green-200 bg-green-900/40 hover:bg-green-900/60"}">${pago?"Marcar pendente":"Marcar pago"}</button>`:""}
             ${S.adminOk?`<button onclick="removePizza('${game.id}','${pid}')" class="w-7 h-7 flex items-center justify-center rounded-full text-white/20 hover:text-red-300 hover:bg-red-900/30 transition-all shrink-0 text-sm">✕</button>`:""}
           </div>`;
         }).join("")
@@ -964,6 +972,10 @@ async function togglePizzaPago(gameId,pid){
   if(!entry)return;
   await db.ref("pizza/"+gameId+"/"+pid+"/pago").set(!entry.pago);
 }
+async function setPizzaCategoria(gameId,pid,categoria){
+  if(!S.adminOk||!categoria)return;
+  await db.ref("pizza/"+gameId+"/"+pid+"/categoria").set(categoria);
+}
 
 async function sharePresenca(){
   const game=nextGame();
@@ -1000,6 +1012,7 @@ async function sharePresenca(){
     pizzaText="\n"+sep+"\n🍕 *PIZZA DEPOIS DO JOGO ("+pizzaList.length+")* — total R$ "+pizzaTotal.toFixed(2).replace(".",",")
       +(pizzaPendTotal>0?" (R$ "+pizzaPendTotal.toFixed(2).replace(".",",")+" pendente)":" — tudo pago")+"\n";
     pizzaList.forEach((e,i)=>{
+      if(!e.categoria){ pizzaText+="\n"+(i+1)+". "+e.name+" — _categoria a definir_"; return; }
       const cat=PIZZA_CATEGORIAS[e.categoria]||{label:e.categoria,valor:0};
       pizzaText+="\n"+(i+1)+". "+e.name+" — R$ "+cat.valor.toFixed(2).replace(".",",")+" _("+cat.label+")_ "+(e.pago?"✅":"⏳");
     });
