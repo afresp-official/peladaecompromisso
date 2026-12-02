@@ -2951,14 +2951,9 @@ function openGameVotes(gid){
         <span class="text-base font-black">🗳️ Votos</span>
         <span class="text-green-300/40 text-xs">— ${fmtDate(g.date)}</span>
       </div>
-      <div class="flex items-center gap-2">
-        <button onclick="openEditVoter('${gid}','__admin__')" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-950/60 border border-amber-700/40 text-amber-300 font-bold text-xs hover:bg-amber-900/40">
-          ➕ Lançar notas de todos
-        </button>
-        <button onclick="shareVotosPDF('${gid}')" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#1a2e1f] border border-green-700/40 text-green-400 font-bold text-xs hover:bg-green-900/30">
-          📄 Compartilhar PDF
-        </button>
-      </div>
+      <button onclick="shareVotosPDF('${gid}')" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#1a2e1f] border border-green-700/40 text-green-400 font-bold text-xs hover:bg-green-900/30">
+        📄 Compartilhar PDF
+      </button>
     </div>
     ${!voters.length
       ? `<p class="text-center text-green-300/30 text-sm py-8">Nenhum voto enviado ainda.</p>`
@@ -3372,7 +3367,7 @@ async function openEditVoter(gid,vid){
   // Busca direto do Firebase para garantir dados atualizados
   const snap=await db.ref(`ratings/${gid}/${vid}`).once("value");
   const existing=snap.val()||{};
-  const pids=getGamePlayerIds(g).filter(p=>p!==vid);
+  const pids=getGamePlayerIds(g);
   editVoteState={gid,vid,ratings:{}};
   pids.forEach(pid=>{
     const v=existing[pid]||{};
@@ -3385,7 +3380,7 @@ async function openEditVoter(gid,vid){
   openModal(`
     <div class="flex items-center gap-2 mb-3">
       <button onclick="openGameVotes('${gid}')" class="flex items-center gap-1.5 px-3 h-9 rounded-xl bg-green-700 hover:bg-green-600 text-white font-bold text-sm transition-colors shadow-lg">← Voltar</button>
-      <span class="font-black text-sm flex-1 truncate">${vid==="__admin__"?"Notas lançadas manualmente":"Voto de "+playerName(vid)}</span>
+      <span class="font-black text-sm flex-1 truncate">Voto de ${playerName(vid)}</span>
     </div>
     <div class="space-y-3 max-h-[55vh] overflow-y-auto pr-1">
       ${pids.map(pid=>renderEditVoteCard(pid,g)).join("")}
