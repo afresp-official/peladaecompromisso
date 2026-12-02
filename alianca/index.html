@@ -2952,8 +2952,8 @@ function openGameVotes(gid){
         <span class="text-green-300/40 text-xs">— ${fmtDate(g.date)}</span>
       </div>
       <div class="flex items-center gap-2">
-        <button onclick="openAdminRatePicker('${gid}')" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-950/60 border border-amber-700/40 text-amber-300 font-bold text-xs hover:bg-amber-900/40">
-          ➕ Nota manual
+        <button onclick="openEditVoter('${gid}','__admin__')" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-950/60 border border-amber-700/40 text-amber-300 font-bold text-xs hover:bg-amber-900/40">
+          ➕ Lançar notas de todos
         </button>
         <button onclick="shareVotosPDF('${gid}')" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#1a2e1f] border border-green-700/40 text-green-400 font-bold text-xs hover:bg-green-900/30">
           📄 Compartilhar PDF
@@ -3385,7 +3385,7 @@ async function openEditVoter(gid,vid){
   openModal(`
     <div class="flex items-center gap-2 mb-3">
       <button onclick="openGameVotes('${gid}')" class="flex items-center gap-1.5 px-3 h-9 rounded-xl bg-green-700 hover:bg-green-600 text-white font-bold text-sm transition-colors shadow-lg">← Voltar</button>
-      <span class="font-black text-sm flex-1 truncate">Voto de ${playerName(vid)}</span>
+      <span class="font-black text-sm flex-1 truncate">${vid==="__admin__"?"Notas lançadas manualmente":"Voto de "+playerName(vid)}</span>
     </div>
     <div class="space-y-3 max-h-[55vh] overflow-y-auto pr-1">
       ${pids.map(pid=>renderEditVoteCard(pid,g)).join("")}
@@ -3534,54 +3534,6 @@ async function saveEditVoter(){
   });
   await db.ref().update(updates);
   openGameVotes(gid);
-}
-
-// Lançamento manual de nota pelo Admin — cobre o caso de um jogador que
-// ninguém avaliou ainda (ex: só ele próprio votou no jogo, e ninguém vota em
-// si mesmo, então o jogador nunca aparece pra editar dentro do próprio voto).
-// Grava como se fosse um "votante" especial (__admin__) só pra aquele
-// jogador-alvo, sem mexer nos outros 23 jogadores do jogo.
-function openAdminRatePicker(gid){
-  const g=S.games[gid]; if(!g) return;
-  const pids=getGamePlayerIds(g).slice().sort((a,b)=>playerName(a).localeCompare(playerName(b),"pt-BR"));
-  openModal(`
-    <div class="flex items-center gap-2 mb-3">
-      <button onclick="openGameVotes('${gid}')" class="flex items-center gap-1.5 px-3 h-9 rounded-xl bg-green-700 hover:bg-green-600 text-white font-bold text-sm transition-colors shadow-lg">← Voltar</button>
-      <span class="font-black text-sm flex-1 truncate">Lançar nota manual</span>
-    </div>
-    <p class="text-[10px] text-green-300/50 mb-3">Use isso quando o jogador ainda não tem nota de ninguém (ex: só ele mesmo votou, e ninguém vota em si mesmo).</p>
-    <select id="admrate-pid" class="w-full bg-[#0b1a10] border border-[#2a4a35] rounded-xl px-3 py-2.5 text-sm text-white mb-4">
-      ${pids.map(pid=>`<option value="${pid}">${playerName(pid)}</option>`).join("")}
-    </select>
-    <button onclick="openAdminRatePlayer('${gid}',document.getElementById('admrate-pid').value)" class="w-full py-3 rounded-xl bg-green-600 hover:bg-green-500 font-black text-sm transition-colors">Continuar</button>
-  `);
-}
-async function openAdminRatePlayer(gid,targetPid){
-  const g=S.games[gid]; if(!g||!targetPid) return;
-  openModal(`<div class="text-center py-10 text-green-300/40 text-sm">Carregando...</div>`);
-  const snap=await db.ref(`ratings/${gid}/__admin__/${targetPid}`).once("value");
-  const existing=snap.val()||{};
-  editVoteState={gid,vid:"__admin__",ratings:{
-    [targetPid]:{
-      note:existing.note??0, goals:existing.goals??0, ownGoals:existing.ownGoals??0, assists:existing.assists??0,
-      chutes:existing.chutes??0, desarmes:existing.desarmes??0, obs:existing.obs??"", garra:existing.garra??0,
-      comportamento:existing.comportamento??0, faltas:existing.faltas??0, gravidade:existing.gravidade??0,
-      amarelos:existing.amarelos??0, vermelhos:existing.vermelhos??0, azuis:existing.azuis??0
-    }
-  }};
-  openModal(`
-    <div class="flex items-center gap-2 mb-3">
-      <button onclick="openAdminRatePicker('${gid}')" class="flex items-center gap-1.5 px-3 h-9 rounded-xl bg-green-700 hover:bg-green-600 text-white font-bold text-sm transition-colors shadow-lg">← Voltar</button>
-      <span class="font-black text-sm flex-1 truncate">Nota manual — ${playerName(targetPid)}</span>
-    </div>
-    <div class="space-y-3 max-h-[55vh] overflow-y-auto pr-1">
-      ${renderEditVoteCard(targetPid,g)}
-    </div>
-    <button onclick="saveEditVoter()" class="w-full py-3 mt-4 rounded-xl bg-green-600 hover:bg-green-500 font-black text-sm transition-colors">💾 Salvar nota</button>
-  `);
-  const ta=document.getElementById("evo-"+targetPid);
-  if(ta) ta.value=editVoteState.ratings[targetPid]?.obs||"";
-  renderEditGrav(targetPid);
 }
 
 // ── Modal ──
