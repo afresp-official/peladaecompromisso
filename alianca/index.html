@@ -3257,7 +3257,8 @@ async function compartilharEscalacao(gameId){
   const confirmedC=Object.entries(presSlots).filter(([k])=>Number(k)<=maxVc).map(([,v])=>v);
   const presNames=new Set(confirmedC.map(e=>e.name.toLowerCase()));
   const presencePids=Object.entries(S.players).filter(([,p])=>presNames.has((p.name||"").toLowerCase())).map(([pid])=>pid);
-  const pidsSet=new Set([...getGamePlayerIds(gObj).filter(pid=>!presNames.size||presNames.has((S.players[pid]?.name||"").toLowerCase())),...presencePids]);
+  const removedPids=new Set(gObj.removedPids||[]);
+  const pidsSet=new Set([...getGamePlayerIds(gObj),...presencePids].filter(pid=>!removedPids.has(pid)));
   const _pSeenNames=new Set();const allPids=[...pidsSet].filter(pid=>{const n=(S.players[pid]?.name||"").toLowerCase();if(_pSeenNames.has(n))return false;_pSeenNames.add(n);return true;});
   const vermPids=allPids.filter(p=>getPlayerTeam(gObj,p)==="vermelho");
   const azulPids=allPids.filter(p=>getPlayerTeam(gObj,p)==="azul");
