@@ -600,6 +600,17 @@ const PIZZA_CATEGORIAS = {
 };
 function defaultVagas(){ return Number(S.config.totalVagas)||TOTAL_VAGAS; }
 
+// Remonta os slots de presença sem o removido, renumerando 1..N sem buracos — antes
+// remover alguém deixava o número dele vago pra sempre (só preenchido se outra pessoa
+// confirmasse depois). Pedido do usuário 2026-12-08 ("a contagem da lista está pulando
+// número"). Não mexe em atribuição de time (chaveada por pid, não por slot).
+function compactPresenca(gp, excludeSlot){
+  const keys=Object.keys(gp).map(Number).filter(n=>n!==excludeSlot).sort((a,b)=>a-b);
+  const out={};
+  keys.forEach((oldSlot,idx)=>{ out[idx+1]=gp[oldSlot]; });
+  return out;
+}
+
 function renderLista() {
   const el = document.getElementById("lista-container"); if(!el) return;
   const game = nextGame();
@@ -855,6 +866,11 @@ async function confirmarNome(){
   const gp=S.presenca[game.id]||{};
   const dup=Object.values(gp).find(function(e){return e.name.toLowerCase()===nome.toLowerCase();});
   if(dup){showToast(nome+" já está na lista!");return;}
+  // Se a pessoa tinha marcado ausência antes, tira de lá — confirmar presença cancela
+  // uma ausência anterior em vez de deixar nas duas listas. Pedido do usuário 2026-12-08.
+  const gaExisting=S.ausencia[game.id]||{};
+  const ausPid=Object.entries(gaExisting).find(([,e])=>e.name.toLowerCase()===nome.toLowerCase())?.[0];
+  if(ausPid) await db.ref("ausencia/"+game.id+"/"+ausPid).remove();
   const maxVg=game.maxVagas||defaultVagas();
   let slot=null;
   for(let i=1;i<=maxVg;i++){if(!gp[i]){slot=i;break;}}
@@ -873,14 +889,13 @@ async function confirmarNome(){
 
 async function removePresenca(gameId,slot){
   if(!S.adminOk)return;
-  const entry=(S.presenca[gameId]||{})[slot];
-  const updates={};
-  updates["presenca/"+gameId+"/"+slot]=null;
+  const gp=S.presenca[gameId]||{};
+  const entry=gp[slot];
   if(entry){
     const pid=Object.entries(S.players).find(([,p])=>p.name&&p.name.toLowerCase()===entry.name.toLowerCase())?.[0];
-    if(pid) updates["games/"+gameId+"/players/"+pid]=null;
+    if(pid) await db.ref("games/"+gameId+"/players/"+pid).remove();
   }
-  await db.ref().update(updates);
+  await db.ref("presenca/"+gameId).set(compactPresenca(gp,slot));
 }
 
 async function promoverEspera(gameId,slot){
@@ -928,8 +943,17 @@ async function registrarAusencia(){
   const dup=Object.values(ga).find(e=>e.name.toLowerCase()===nome.toLowerCase());
   if(dup){showToast(nome+" já está na lista de ausências!");return;}
   const presSlots=S.presenca[game.id]||{};
-  const naLista=Object.values(presSlots).find(e=>e.name.toLowerCase()===nome.toLowerCase());
-  if(naLista){showToast(nome+" já confirmou presença!");return;}
+  const naListaSlot=Object.entries(presSlots).find(([,e])=>e.name.toLowerCase()===nome.toLowerCase())?.[0];
+  if(naListaSlot){
+    // Já tinha confirmado presença — troca pra ausente em vez de travar. Antes isso
+    // bloqueava com "já confirmou presença!" e a pessoa ficava presa como "vou" sem
+    // conseguir mudar de ideia. Pedido do usuário 2026-12-08.
+    const slotNum=Number(naListaSlot);
+    const entry=presSlots[slotNum];
+    const pid=Object.entries(S.players).find(([,p])=>p.name&&p.name.toLowerCase()===entry.name.toLowerCase())?.[0];
+    if(pid) await db.ref("games/"+game.id+"/players/"+pid).remove();
+    await db.ref("presenca/"+game.id).set(compactPresenca(presSlots,slotNum));
+  }
   const motivoInput=document.getElementById("ausencia-motivo");
   const motivo=(motivoInput&&motivoInput.value||"").trim();
   const pid=db.ref("ausencia/"+game.id).push().key;
@@ -4214,4 +4238,5 @@ if('serviceWorker' in navigator){
 </script>
 </body>
 </html>
+
 
