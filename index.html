@@ -837,8 +837,6 @@ function renderLista() {
       </div>
     </div>
 
-    <!-- Pizza -->
-    ${pizzaSection}
     <!-- Ausentes -->
     ${ausentesSection}
     ${adminSection}
@@ -1027,10 +1025,8 @@ async function sharePresenca(){
     +(nomes?"\n"+nomes:"")
     +esperaText
     +ausentesText
-    +pizzaText
     +"\n"+sep
-    +"\n🔗 Confirme sua presença (jogo e/ou pizza) no link:\n"+url
-    +"\n\n⚠️ _Confirmar no jogo não confirma automaticamente na pizza — são listas separadas!_";
+    +"\n🔗 Confirme sua presença no link:\n"+url;
   if(navigator.share){
     try{await navigator.share({title:"Pelada é Compromisso",text});}catch(e){}
   }else{
@@ -4218,3 +4214,4 @@ if('serviceWorker' in navigator){
 </script>
 </body>
 </html>
+
