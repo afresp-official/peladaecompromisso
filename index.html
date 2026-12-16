@@ -2430,15 +2430,83 @@ function abrirRelatorioPlacares(){
         <span class="text-sm font-black">${l.placarLabel}</span>
       </div>`).join("")}
     </div>
-    <button onclick="compartilharRelatorioPlacares()" class="w-full py-3 rounded-xl bg-green-600 hover:bg-green-500 font-black text-sm transition-colors mb-2">📤 Compartilhar</button>
+    <button id="btn-pdf-placares" onclick="gerarPDFPlacares()" class="w-full py-3 rounded-xl bg-green-600 hover:bg-green-500 font-black text-sm transition-colors mb-2">📄 Gerar PDF</button>
     <button onclick="closeModal()" class="w-full py-3 rounded-xl bg-[#1a3825] border border-green-800/50 text-green-300 font-bold text-sm transition-colors">Fechar</button>
   `);
-  window._relatorioPlacaresPlain=linhas.map(l=>l.plain).join("\n");
 }
-async function compartilharRelatorioPlacares(){
-  const text="🏆 *PELADA É COMPROMISSO*\n⚽ "+clubDisplayName()+" — Placares\n\n"+(window._relatorioPlacaresPlain||"");
-  if(navigator.share){ try{ await navigator.share({title:"Placares",text}); }catch(e){} }
-  else { try{ await navigator.clipboard.writeText(text); showToast("Copiado!"); }catch(e){} }
+// PDF bonito com o placar de todos os jogos — pedido do usuário 2026-12-16 ("precisa
+// ser em PDF, faça algo bonito, top organizado"). Mesmo padrão visual (html2canvas +
+// jsPDF, tema verde escuro, cabeçalho com logo) já usado em shareResultadoPDF e
+// compartilharEscalacao, pra ficar consistente com o resto do app.
+async function gerarPDFPlacares(){
+  const btn=document.getElementById("btn-pdf-placares");
+  if(btn){ btn.disabled=true; btn.textContent="Gerando..."; }
+  try{
+    const games=Object.entries(S.games).map(([id,g])=>({id,...g})).sort((a,b)=>(b.date||"").localeCompare(a.date||""));
+    const comPlacar=games.filter(g=>!g.cancelled&&calcGameResult(g)).length;
+    const cancelados=games.filter(g=>g.cancelled).length;
+    const semVotacao=games.length-comPlacar-cancelados;
+    const hoje=new Date();
+    const hojeLabel=String(hoje.getDate()).padStart(2,"0")+"/"+String(hoje.getMonth()+1).padStart(2,"0")+"/"+hoje.getFullYear();
+    const rows=games.map(g=>{
+      const result=calcGameResult(g);
+      const pids=getGamePlayerIds(g);
+      let placarHtml;
+      if(g.cancelled){
+        placarHtml='<span style="font-size:11px;font-weight:800;color:#fca5a5;background:rgba(127,29,29,0.35);border:1px solid rgba(220,38,38,0.35);border-radius:999px;padding:4px 10px;white-space:nowrap;">CANCELADO</span>';
+      } else if(!result){
+        placarHtml='<span style="font-size:10px;font-weight:700;color:#6b8a76;background:rgba(255,255,255,0.04);border:1px solid #1e3a27;border-radius:999px;padding:4px 10px;white-space:nowrap;">Sem votação · 👥'+pids.length+'</span>';
+      } else {
+        placarHtml=result.scores.map(s=>{
+          const rgb=TEAM_RGB[s.team.color]||"134,239,172";
+          return '<span style="display:inline-flex;align-items:center;gap:3px;font-size:14px;font-weight:900;color:rgb('+rgb+');">'+(TEAM_EMOJI[s.team.color]||"⚪")+' '+s.score+'</span>';
+        }).join('<span style="font-size:12px;color:#2a4a35;font-weight:900;margin:0 6px;">×</span>');
+      }
+      return '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 12px;border-radius:9px;margin-bottom:5px;background:rgba(15,32,22,0.8);border:1px solid #1e3a27;">'
+        +'<div><div style="font-size:12px;font-weight:800;color:#fff;">'+fmtDate(g.date)+'</div>'
+        +'<div style="font-size:9px;color:#6b8a76;text-transform:uppercase;letter-spacing:1px;margin-top:1px;">'+weekdayLabel(g.date)+' · '+(g.type==="compromisso"?"Compromisso":"Pelada")+'</div></div>'
+        +'<div>'+placarHtml+'</div>'
+        +'</div>';
+    }).join("");
+    const html=`<div style="background:#081510;padding:22px 18px;font-family:'Segoe UI',Arial,sans-serif;color:#fff;width:420px;">
+      ${pdfHeaderHtml("RELATÓRIO DE PLACARES","Gerado em "+hojeLabel)}
+      <div style="display:flex;gap:8px;margin-bottom:14px;">
+        <div style="flex:1;background:#0f2016;border:1px solid #1e4a2a;border-radius:10px;padding:10px;text-align:center;"><div style="font-size:18px;font-weight:900;color:#4ade80;">${games.length}</div><div style="font-size:8px;color:#6b8a76;text-transform:uppercase;letter-spacing:1px;margin-top:2px;">Jogos</div></div>
+        <div style="flex:1;background:#0f2016;border:1px solid #1e4a2a;border-radius:10px;padding:10px;text-align:center;"><div style="font-size:18px;font-weight:900;color:#facc15;">${comPlacar}</div><div style="font-size:8px;color:#6b8a76;text-transform:uppercase;letter-spacing:1px;margin-top:2px;">Com placar</div></div>
+        <div style="flex:1;background:#0f2016;border:1px solid #1e4a2a;border-radius:10px;padding:10px;text-align:center;"><div style="font-size:18px;font-weight:900;color:#6b8a76;">${semVotacao}</div><div style="font-size:8px;color:#6b8a76;text-transform:uppercase;letter-spacing:1px;margin-top:2px;">Sem votação</div></div>
+      </div>
+      <div style="background:#0f2016;border:1px solid #1e4a2a;border-radius:12px;padding:12px;">
+        <div style="font-size:9px;color:#4ade80;text-transform:uppercase;letter-spacing:2px;margin-bottom:10px;font-weight:700;">⚽ Jogos (mais recente primeiro)</div>
+        ${rows||'<div style="text-align:center;color:#2a4a35;font-size:12px;padding:12px;">Nenhum jogo cadastrado.</div>'}
+      </div>
+      <div style="text-align:center;margin-top:10px;font-size:9px;color:#2a4a35;">Pelada é Compromisso · ${clubDisplayName()}</div>
+    </div>`;
+    const wrap=document.createElement("div");
+    wrap.style.cssText="position:fixed;left:-9999px;top:0;z-index:-999;";
+    wrap.innerHTML=html;
+    document.body.appendChild(wrap);
+    const canvas=await html2canvas(wrap.firstElementChild,{backgroundColor:"#081510",scale:2,logging:false,useCORS:true,allowTaint:true});
+    document.body.removeChild(wrap);
+    const imgData=canvas.toDataURL("image/png");
+    const{jsPDF}=window.jspdf;
+    const pdfW=595,pdfH=Math.round((canvas.height/canvas.width)*pdfW);
+    const doc=new jsPDF({unit:"pt",format:[pdfW,pdfH],orientation:"portrait"});
+    doc.addImage(imgData,"PNG",0,0,pdfW,pdfH);
+    const blob=doc.output("blob");
+    const fname="relatorio-placares.pdf";
+    const file=new File([blob],fname,{type:"application/pdf"});
+    if(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]})){
+      try{await navigator.share({title:"Relatório de Placares",files:[file]});}catch(e){}
+    }else{
+      const url=URL.createObjectURL(blob);
+      const a=document.createElement("a");a.href=url;a.download=fname;a.click();
+      URL.revokeObjectURL(url);showToast("PDF salvo!");
+    }
+  }catch(e){
+    alert("Erro ao gerar PDF: "+e.message);
+  }finally{
+    if(btn){ btn.disabled=false; btn.textContent="📄 Gerar PDF"; }
+  }
 }
 
 // ── ADMIN ──
