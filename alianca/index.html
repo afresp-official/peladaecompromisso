@@ -272,7 +272,8 @@
   <section id="page-historico" class="page slide-in space-y-2">
     <div class="flex items-center gap-3 mb-3">
       <button onclick="goTo('inicio')" class="flex items-center gap-1.5 px-3 h-9 rounded-xl bg-green-700 hover:bg-green-600 text-white font-bold text-sm transition-colors shadow-lg">← Voltar</button>
-      <h2 class="font-black text-lg">Histórico de Jogos</h2>
+      <h2 class="font-black text-lg flex-1">Histórico de Jogos</h2>
+      <button onclick="abrirRelatorioPlacares()" class="flex items-center gap-1.5 px-3 h-9 rounded-xl bg-[#1a3825] border border-green-800/50 text-green-300 font-bold text-xs transition-colors">📄 Placares</button>
     </div>
     <div id="historico-list"></div>
   </section>
@@ -805,9 +806,16 @@ function renderLista() {
   const _closedMsg = hasUpcoming
     ? '<div class="flex items-center gap-3 mb-3 px-4 py-3 rounded-xl" style="background:rgba(120,50,50,0.18);border:1px solid rgba(220,38,38,0.2)"><span class="text-2xl">🔒</span><div><div class="font-black text-sm text-red-300">Lista encerrada</div><div class="text-[10px] text-red-300/50 mt-0.5">Este jogo já aconteceu.</div></div></div>'
     : '<div class="flex items-center gap-3 mb-3 px-4 py-3 rounded-xl" style="background:rgba(20,60,40,0.25);border:1px solid rgba(74,222,128,0.15)"><span class="text-2xl">⏳</span><div><div class="font-black text-sm text-green-300">Aguardando próximo jogo</div><div class="text-[10px] text-green-300/40 mt-0.5">O admin irá abrir a lista assim que o próximo jogo for agendado.</div></div></div>';
-  const _inputSection = listaClosed
+  // Pro admin, a lista nunca "fecha" de verdade — ele continua podendo adicionar ou
+  // tirar alguém direto aqui mesmo depois do jogo já ter acontecido (ex: esqueceu de
+  // confirmar um jogador que apareceu na hora). Antes isso ficava bloqueado pra todo
+  // mundo e obrigava a usar a tela separada de "editar escalação" só pra corrigir
+  // isso — pedido do usuário 2026-12-16 ("muito complicado... simples assim: ir na
+  // lista add ou excluir"). Jogador comum continua sem poder mexer em lista encerrada.
+  const _adminLateNote = (listaClosed&&S.adminOk) ? '<p class="text-center text-amber-400/70 text-[11px] mb-2">⚠️ Este jogo já aconteceu — ajustes aqui ainda valem pra escalação/votação.</p>' : "";
+  const _inputSection = (listaClosed&&!S.adminOk)
     ? _closedMsg
-    : _fullMsg + '<div class="flex gap-2 mb-2"><input id="presenca-nome" type="text" placeholder="Digite seu nome" maxlength="30" autocomplete="name" style="font-size:16px" class="flex-1 px-3 py-2.5 rounded-xl bg-[#081510] border border-[#2a4a35] text-white placeholder-green-300/25 font-semibold focus:border-green-500 focus:outline-none" onkeydown="if(event.key===\'Enter\')confirmarNome()" /><button onclick="confirmarNome()" class="px-4 py-2.5 rounded-xl bg-green-600 hover:bg-green-500 active:bg-green-700 text-white font-black text-sm transition-colors shadow-lg whitespace-nowrap">Confirmar</button></div>';
+    : _adminLateNote + _fullMsg + '<div class="flex gap-2 mb-2"><input id="presenca-nome" type="text" placeholder="Digite seu nome" maxlength="30" autocomplete="name" style="font-size:16px" class="flex-1 px-3 py-2.5 rounded-xl bg-[#081510] border border-[#2a4a35] text-white placeholder-green-300/25 font-semibold focus:border-green-500 focus:outline-none" onkeydown="if(event.key===\'Enter\')confirmarNome()" /><button onclick="confirmarNome()" class="px-4 py-2.5 rounded-xl bg-green-600 hover:bg-green-500 active:bg-green-700 text-white font-black text-sm transition-colors shadow-lg whitespace-nowrap">Confirmar</button></div>';
 
   el.innerHTML=`
     <!-- Botão início (visível só no guest mode) -->
@@ -862,7 +870,7 @@ async function confirmarNome(){
   if(!nome){showToast("Digite o nome.");return;}
   const game=nextGame();
   if(!game){showToast("Nenhum jogo disponível.");return;}
-  if(game.date < new Date().toISOString().split('T')[0]){showToast("Este jogo já aconteceu. A lista está encerrada.");return;}
+  if(!S.adminOk && game.date < new Date().toISOString().split('T')[0]){showToast("Este jogo já aconteceu. A lista está encerrada.");return;}
   const gp=S.presenca[game.id]||{};
   const dup=Object.values(gp).find(function(e){return e.name.toLowerCase()===nome.toLowerCase();});
   if(dup){showToast(nome+" já está na lista!");return;}
@@ -895,7 +903,13 @@ async function removePresenca(gameId,slot){
     const pid=Object.entries(S.players).find(([,p])=>p.name&&p.name.toLowerCase()===entry.name.toLowerCase())?.[0];
     if(pid) await db.ref("games/"+gameId+"/players/"+pid).remove();
   }
-  await db.ref("presenca/"+gameId).set(compactPresenca(gp,slot));
+  // Transaction em vez de ler S.presenca local e sobrescrever a árvore inteira — o
+  // cache local pode estar um instante desatualizado, e se alguém confirmou presença
+  // bem nesse meio tempo, um .set() baseado no cache velho apagava essa pessoa sem
+  // querer. Bug real relatado pelo usuário 2026-12-16 ("estou adicionando jogadores e
+  // o sistema elimina pessoas que estão na lista"). A transaction sempre recebe o
+  // valor mais atual direto do servidor no momento de gravar.
+  await db.ref("presenca/"+gameId).transaction(current=>compactPresenca(current||{},slot));
 }
 
 async function promoverEspera(gameId,slot){
@@ -952,7 +966,9 @@ async function registrarAusencia(){
     const entry=presSlots[slotNum];
     const pid=Object.entries(S.players).find(([,p])=>p.name&&p.name.toLowerCase()===entry.name.toLowerCase())?.[0];
     if(pid) await db.ref("games/"+game.id+"/players/"+pid).remove();
-    await db.ref("presenca/"+game.id).set(compactPresenca(presSlots,slotNum));
+    // Mesma correção de transaction do removePresenca — evita apagar gente que
+    // confirmou presença no mesmo instante. Ver [[feedback]] 2026-12-16.
+    await db.ref("presenca/"+game.id).transaction(current=>compactPresenca(current||{},slotNum));
   }
   const motivoInput=document.getElementById("ausencia-motivo");
   const motivo=(motivoInput&&motivoInput.value||"").trim();
@@ -2392,6 +2408,39 @@ function renderHistorico(){
 }
 function toggleGame(id){if(expandedGames.has(id))expandedGames.delete(id);else expandedGames.add(id);renderHistorico();}
 
+// Relatório simples com o placar de todos os jogos — pedido do usuário 2026-12-16.
+function abrirRelatorioPlacares(){
+  const games=Object.entries(S.games).map(([id,g])=>({id,...g})).sort((a,b)=>(b.date||"").localeCompare(a.date||""));
+  if(!games.length){ showToast("Nenhum jogo cadastrado ainda."); return; }
+  const linhas=games.map(g=>{
+    const result=calcGameResult(g);
+    const pids=getGamePlayerIds(g);
+    const dataLabel=fmtDate(g.date)+" — "+weekdayLabel(g.date);
+    let placarLabel;
+    if(g.cancelled) placarLabel='<span class="text-red-400/70">Cancelado</span>';
+    else if(!result) placarLabel='<span class="text-green-300/30">Sem votação ainda ('+pids.length+' jogador'+(pids.length!==1?"es":"")+')</span>';
+    else placarLabel=result.scores.map(s=>(TEAM_EMOJI[s.team.color]||"⚪")+" "+s.score).join("  ×  ");
+    return {dataLabel,placarLabel,plain:dataLabel+": "+(g.cancelled?"Cancelado":(result?result.scores.map(s=>s.team.label+" "+s.score).join(" x "):"sem votação ainda"))};
+  });
+  openModal(`
+    <h3 class="font-black text-base mb-3">📄 Placares de todos os jogos</h3>
+    <div class="space-y-1.5 max-h-[60vh] overflow-y-auto pr-1 mb-4">
+      ${linhas.map(l=>`<div class="flex items-center justify-between gap-3 bg-[#0b1a10] border border-[#2a4a35] rounded-lg px-3 py-2.5">
+        <span class="text-sm font-semibold">${l.dataLabel}</span>
+        <span class="text-sm font-black">${l.placarLabel}</span>
+      </div>`).join("")}
+    </div>
+    <button onclick="compartilharRelatorioPlacares()" class="w-full py-3 rounded-xl bg-green-600 hover:bg-green-500 font-black text-sm transition-colors mb-2">📤 Compartilhar</button>
+    <button onclick="closeModal()" class="w-full py-3 rounded-xl bg-[#1a3825] border border-green-800/50 text-green-300 font-bold text-sm transition-colors">Fechar</button>
+  `);
+  window._relatorioPlacaresPlain=linhas.map(l=>l.plain).join("\n");
+}
+async function compartilharRelatorioPlacares(){
+  const text="🏆 *PELADA É COMPROMISSO*\n⚽ "+clubDisplayName()+" — Placares\n\n"+(window._relatorioPlacaresPlain||"");
+  if(navigator.share){ try{ await navigator.share({title:"Placares",text}); }catch(e){} }
+  else { try{ await navigator.clipboard.writeText(text); showToast("Copiado!"); }catch(e){} }
+}
+
 // ── ADMIN ──
 function showAdminPin(){
   openModal(`<h3 class="font-black text-lg mb-4">🔐 Acesso Admin</h3>
@@ -2705,7 +2754,7 @@ async function addPlayer(){const i=document.getElementById("new-player");const n
 async function removePlayer(id){if(!confirm(`Remover ${playerName(id)}?`))return;await db.ref("players/"+id+"/active").set(false);}
 async function deleteGame(id){if(!confirm("Excluir este jogo e todos os votos?"))return;const u={};u["games/"+id]=null;u["ratings/"+id]=null;u["formations/"+id]=null;await db.ref().update(u);showToast("Jogo e avaliações excluídos!");}
 
-let editGameId=null, editTeams={}, editGoleiros=new Set(), editShowAll=false;
+let editGameId=null;
 let adminPlayerSearch="", adminPlayersOpen=false, adminGamesOpen=true;
 const PLAYER_POS_LABELS={"GK":"🥅 Goleiro","ZAG":"🛡 Zagueiro","LAT":"↕ Lateral","VOL":"🔄 Volante","MEI":"🎯 Meia","ATA":"⚡ Atacante","PNT":"🔥 Ponta"};
 function playerListHtml(players){
@@ -2765,78 +2814,58 @@ async function savePlayerExtra(id){
   showToast("Dados do jogador salvos!");
   renderAdmin();
 }
-function openEditGame(gid,keepShowAll){
+// Editor de times simplificado — pedido explícito do usuário 2026-12-16 ("é só ir na
+// lista add ou excluir, e isso já vai pra escalação, simples assim"). Quem aparece
+// aqui é EXATAMENTE quem está confirmado na lista de presença (getGamePlayerIds já é
+// mantido em sincronia automática por confirmarNome/removePresenca/registrarAusencia
+// — ver essas funções). Esta tela só escolhe o TIME de cada um; não tem mais
+// checkbox, não tem "mostrar todos", não tem botão salvar — cada toque já grava na
+// hora. Pra incluir/excluir alguém do jogo, usar a Lista de presença mesmo.
+function openEditGame(gid){
   editGameId=gid;
-  if(!keepShowAll) editShowAll=false;
   const g=S.games[gid]; if(!g) return;
-  const pids=getGamePlayerIds(g);
-  editTeams={};
-  editGoleiros=new Set();
-  pids.forEach(pid=>{ editTeams[pid]=getPlayerTeam(g,pid); if(g.players[pid]?.goleiro) editGoleiros.add(pid); });
-  const presSlots=S.presenca[gid]||{};
-  const maxVg=(S.games[gid]?.maxVagas)||defaultVagas();
-  const confirmedPres=Object.entries(presSlots).filter(([k])=>Number(k)<=maxVg).map(([,v])=>v);
-  const presNames=new Set(confirmedPres.map(e=>e.name.toLowerCase()));
-  const allActive=activePlayers().sort((a,b)=>a.name.localeCompare(b.name,"pt-BR"));
-  const confirmed=allActive.filter(p=>presNames.has(p.name.toLowerCase())||pids.includes(p.id));
-  const displayPlayers=(editShowAll||confirmed.length===0)?allActive:confirmed;
-  const filterNote=(editShowAll||confirmed.length===0)?"Todos os jogadores ativos":`Confirmados na lista (${confirmed.length})`;
-  const toggleBtn=(!editShowAll&&confirmed.length>0&&confirmed.length<allActive.length)
-    ?`<button onclick="editShowAll=true;openEditGame('${gid}',true);" class="text-[10px] text-blue-400 font-bold underline mb-2">+ Incluir jogador que não estava na lista</button>`
-    :"";
+  const pids=getGamePlayerIds(g).slice().sort((a,b)=>playerName(a).localeCompare(playerName(b),"pt-BR"));
   openModal(`
-    <h3 class="font-black text-base mb-3">✏️ ${fmtDate(g.date)}</h3>
-    <p class="text-[10px] text-green-300/50 mb-1 uppercase tracking-wider">${filterNote} — selecione o time</p>
-    ${toggleBtn}
-    <div class="space-y-1.5 max-h-[55vh] overflow-y-auto pr-1 mb-4" id="edit-player-list">
-      ${displayPlayers.map(p=>{
-        const inGame=pids.includes(p.id)||presNames.has(p.name.toLowerCase());
-        const team=teamByKey(editTeams[p.id])||TEAMS()[0];
+    <h3 class="font-black text-base mb-1">⚽ Times — ${fmtDate(g.date)}</h3>
+    <p class="text-[10px] text-green-300/50 mb-3 uppercase tracking-wider">Toque no time pra trocar. Pra incluir ou tirar alguém do jogo, use a Lista de presença.</p>
+    <div class="space-y-1.5 max-h-[60vh] overflow-y-auto pr-1">
+      ${pids.length?pids.map(pid=>{
+        const team=(g.players[pid]?.team)||"";
+        const gol=g.players[pid]?.goleiro===true;
+        const teamObj=team?teamByKey(team):null;
         return `<div class="flex items-center gap-2 bg-[#0b1a10] border border-[#2a4a35] rounded-lg px-2.5 py-2">
-          <input type="checkbox" id="ep-${p.id}" value="${p.id}" ${inGame?"checked":""} class="accent-green-500 w-4 h-4 shrink-0" onchange="toggleEditPlayer('${p.id}',this.checked)"/>
-          <span class="flex-1 text-sm font-semibold truncate">${p.name}</span>
-          <button id="et-${p.id}" onclick="toggleEditTeam('${p.id}')" class="team-toggle is-${team.color}" ${inGame?"":"disabled style='opacity:0.3'"}>
-            ${TEAM_EMOJI[team.color]||"⚪"} ${team.label.slice(0,6)}
-          </button>
+          <span class="flex-1 text-sm font-semibold truncate">${playerName(pid)}</span>
+          <button id="te-team-${pid}" onclick="cicleTeamSimples('${pid}','${gid}',this)" class="team-toggle ${teamObj?("is-"+teamObj.color):""}">${teamObj?((TEAM_EMOJI[teamObj.color]||"⚪")+" "+teamObj.label.slice(0,8)):"— Sem time"}</button>
+          <button id="te-gol-${pid}" data-gol="${gol?"1":"0"}" onclick="toggleGoleiroInline('${pid}','${gid}',this)" class="px-2 py-1.5 rounded-lg text-xs font-bold ${gol?"bg-amber-900/60 border border-amber-600/50 text-amber-300":"bg-[#132218] border border-[#2a4a35] text-green-400/40"}" title="Marcar/desmarcar goleiro">🥅</button>
         </div>`;
-      }).join("")}
+      }).join(""):'<p class="text-xs text-green-300/40 text-center py-4">Ninguém confirmado ainda nesta lista. Adicione na Lista de presença.</p>'}
     </div>
-    <button onclick="saveEditGame()" class="w-full py-3 rounded-xl bg-green-600 hover:bg-green-500 font-black text-sm transition-colors">💾 Salvar times</button>
+    <button onclick="closeModal()" class="w-full mt-4 py-3 rounded-xl bg-green-700 hover:bg-green-600 font-black text-sm transition-colors">Pronto</button>
   `);
 }
-function toggleEditPlayer(pid,checked){
-  if(checked){ editTeams[pid]=editTeams[pid]||TEAMS()[0].key; }
-  else { delete editTeams[pid]; }
-  const btn=document.getElementById("et-"+pid);
-  if(btn){ btn.disabled=!checked; btn.style.opacity=checked?"1":"0.3"; }
-}
-function toggleEditTeam(pid){
+async function cicleTeamSimples(pid,gameId,btn){
   const teams=TEAMS();
-  const idx=teams.findIndex(t=>t.key===editTeams[pid]);
-  const next=teams[(idx+1)%teams.length];
-  editTeams[pid]=next.key;
-  const btn=document.getElementById("et-"+pid);
-  if(btn){
-    btn.className="team-toggle is-"+next.color;
-    btn.textContent=(TEAM_EMOJI[next.color]||"⚪")+" "+next.label.slice(0,6);
+  const cur=(S.games[gameId]?.players?.[pid]?.team)||"";
+  const idx=teams.findIndex(t=>t.key===cur);
+  const next=idx===-1?teams[0]:teams[(idx+1)%teams.length];
+  await db.ref("games/"+gameId+"/players/"+pid+"/team").set(next.key);
+  // Atualiza o cache local na hora, sem esperar o listener — evita que um segundo
+  // clique rápido demais ainda leia o time antigo.
+  if(S.games[gameId]){
+    if(!S.games[gameId].players) S.games[gameId].players={};
+    if(!S.games[gameId].players[pid]) S.games[gameId].players[pid]={};
+    S.games[gameId].players[pid].team=next.key;
   }
+  btn.className="team-toggle is-"+next.color;
+  btn.textContent=(TEAM_EMOJI[next.color]||"⚪")+" "+next.label.slice(0,8);
 }
-async function saveEditGame(){
-  if(!editGameId) return;
-  const checked=[...document.querySelectorAll("#edit-player-list input:checked")].map(c=>c.value);
-  if(checked.length<2){alert("Selecione ao menos 2 jogadores");return;}
-  const players={};
-  checked.forEach(pid=>{ players[pid]={team:editTeams[pid]||TEAMS()[0].key,goleiro:editGoleiros.has(pid)?true:false}; });
-  // Jogadores com presença confirmada que o admin desmarcou aqui precisam ficar
-  // de fora da votação/escalação também, já que a presença confirmada continua existindo.
-  const oldPids=getGamePlayerIds(S.games[editGameId]||{});
-  const removedSet=new Set(S.games[editGameId]?.removedPids||[]);
-  oldPids.forEach(pid=>{ if(!checked.includes(pid)) removedSet.add(pid); });
-  checked.forEach(pid=>removedSet.delete(pid));
-  await db.ref("games/"+editGameId+"/players").set(players);
-  await db.ref("games/"+editGameId+"/removedPids").set([...removedSet]);
-  closeModal();
-  alert("Jogo atualizado!");
+async function toggleGoleiroInline(pid,gameId,btn){
+  const wasGol=btn.dataset.gol==="1";
+  await toggleGoleiro(pid,gameId);
+  const nowGol=!wasGol;
+  if(S.games[gameId]?.players?.[pid]) S.games[gameId].players[pid].goleiro=nowGol;
+  btn.dataset.gol=nowGol?"1":"0";
+  btn.className="px-2 py-1.5 rounded-lg text-xs font-bold "+(nowGol?"bg-amber-900/60 border border-amber-600/50 text-amber-300":"bg-[#132218] border border-[#2a4a35] text-green-400/40");
 }
 async function savePin(){const p=document.getElementById("new-pin")?.value?.trim();if(!p||p.length<4){alert("PIN deve ter ao menos 4 dígitos");return;}await db.ref("config/adminPin").set(p);alert("PIN salvo!");}
 async function saveClubName(){const n=document.getElementById("new-club-name")?.value?.trim();if(!n){alert("Informe o nome do clube");return;}await db.ref("config/clubName").set(n);showToast("Nome do clube salvo!");}
@@ -4238,5 +4267,6 @@ if('serviceWorker' in navigator){
 </script>
 </body>
 </html>
+
 
 
